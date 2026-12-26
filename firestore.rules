@@ -1,0 +1,407 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Primitives
+    // ---------------------------------------------------------
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidPhone(phone) {
+      return phone is string && phone.size() <= 15 && phone.matches('^01[3-9][0-9]{8}$');
+    }
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'shimul2017s@gmail.com';
+    }
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidSettings(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'bkashNumber', 'bkashType', 'bkashInstructions', 'coinRateBdt',
+          'defaultCommissionPercent', 'minDepositCoins', 'maxDepositCoins',
+          'minWithdrawCoins', 'appName', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'bkashNumber', 'bkashType', 'bkashInstructions', 'coinRateBdt',
+          'defaultCommissionPercent', 'minDepositCoins', 'maxDepositCoins',
+          'minWithdrawCoins', 'appName', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidPhone(data.bkashNumber) &&
+        data.bkashType in ['Send Money (Personal)', 'Payment (Merchant)', 'Cash Out (Agent)'] &&
+        data.bkashInstructions is string && data.bkashInstructions.size() <= 1000 &&
+        data.coinRateBdt is number && data.coinRateBdt >= 0.1 && data.coinRateBdt <= 1000 &&
+        data.defaultCommissionPercent is number && data.defaultCommissionPercent >= 0 && data.defaultCommissionPercent <= 50 &&
+        data.minDepositCoins is number && data.minDepositCoins >= 1 && data.minDepositCoins <= 100000 &&
+        data.maxDepositCoins is number && data.maxDepositCoins >= data.minDepositCoins && data.maxDepositCoins <= 10000000 &&
+        data.minWithdrawCoins is number && data.minWithdrawCoins >= 1 && data.minWithdrawCoins <= 100000 &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data, uid) {
+      return data is map &&
+        data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) && data.uid == uid &&
+        data.email is string && data.email.size() <= 120 &&
+        data.grantedBy is string && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data is map &&
+        data.keys().hasAll([
+          'uid', 'displayName', 'email', 'photoURL', 'phone',
+          'coins', 'totalDeposited', 'totalWon', 'totalStaked',
+          'role', 'lastWagerId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'phone',
+          'coins', 'totalDeposited', 'totalWon', 'totalStaked',
+          'role', 'lastWagerId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) && data.uid == uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.phone is string && data.phone.size() <= 20 &&
+        data.coins is number && data.coins >= 0 && data.coins <= 100000000 &&
+        data.totalDeposited is number && data.totalDeposited >= 0 &&
+        data.totalWon is number && data.totalWon >= 0 &&
+        data.totalStaked is number && data.totalStaked >= 0 &&
+        data.role in ['user', 'admin'] &&
+        data.lastWagerId is string && data.lastWagerId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTopic(data, topicId) {
+      return data is map &&
+        data.keys().hasAll([
+          'id', 'title', 'description', 'category', 'mediaType', 'mediaUrl',
+          'durationValue', 'durationUnit', 'endsAt', 'minEntryCoins',
+          'maxEntryCoins', 'fixedEntryCoins', 'commissionPercent',
+          'customWinnerPoolPercent', 'yesPool', 'noPool', 'yesCount', 'noCount',
+          'status', 'winningSide', 'totalCommissionTaken', 'totalPaidOut',
+          'featured', 'lastWagerId', 'createdBy', 'resolvedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'description', 'category', 'mediaType', 'mediaUrl',
+          'durationValue', 'durationUnit', 'endsAt', 'minEntryCoins',
+          'maxEntryCoins', 'fixedEntryCoins', 'commissionPercent',
+          'customWinnerPoolPercent', 'yesPool', 'noPool', 'yesCount', 'noCount',
+          'status', 'winningSide', 'totalCommissionTaken', 'totalPaidOut',
+          'featured', 'lastWagerId', 'createdBy', 'resolvedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == topicId &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.category in ['খেলাধুলা', 'অর্থনীতি', 'প্রযুক্তি', 'আবহাওয়া', 'সমাজ', 'অন্যান্য'] &&
+        data.mediaType in ['image', 'video', 'none'] &&
+        data.mediaUrl is string && data.mediaUrl.size() <= 250000 &&
+        data.durationValue is number && data.durationValue >= 1 && data.durationValue <= 3650 &&
+        data.durationUnit in ['days', 'months', 'years', 'custom'] &&
+        data.endsAt is string && data.endsAt.size() <= 40 &&
+        data.minEntryCoins is number && data.minEntryCoins >= 1 && data.minEntryCoins <= 1000000 &&
+        data.maxEntryCoins is number && data.maxEntryCoins >= data.minEntryCoins && data.maxEntryCoins <= 10000000 &&
+        data.fixedEntryCoins is number && data.fixedEntryCoins >= 0 && data.fixedEntryCoins <= 10000000 &&
+        data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
+        data.customWinnerPoolPercent is number && data.customWinnerPoolPercent >= 0 && data.customWinnerPoolPercent <= 100 &&
+        data.yesPool is number && data.yesPool >= 0 &&
+        data.noPool is number && data.noPool >= 0 &&
+        data.yesCount is number && data.yesCount >= 0 &&
+        data.noCount is number && data.noCount >= 0 &&
+        data.status in ['active', 'locked', 'resolved', 'cancelled'] &&
+        data.winningSide in ['yes', 'no', 'cancelled', ''] &&
+        data.totalCommissionTaken is number && data.totalCommissionTaken >= 0 &&
+        data.totalPaidOut is number && data.totalPaidOut >= 0 &&
+        data.featured is bool &&
+        data.lastWagerId is string && data.lastWagerId.size() <= 128 &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.resolvedAt is string && data.resolvedAt.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWager(data, wagerId) {
+      return data is map &&
+        data.keys().hasAll([
+          'id', 'topicId', 'topicTitle', 'userId', 'userName',
+          'side', 'amount', 'status', 'payoutAmount', 'manualOverride',
+          'settledAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'topicId', 'topicTitle', 'userId', 'userName',
+          'side', 'amount', 'status', 'payoutAmount', 'manualOverride',
+          'settledAt', 'createdAt'
+        ]) &&
+        isValidId(data.id) && data.id == wagerId &&
+        isValidId(data.topicId) &&
+        data.topicTitle is string && data.topicTitle.size() <= 160 &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.side in ['yes', 'no'] &&
+        data.amount is number && data.amount >= 1 && data.amount <= 10000000 &&
+        data.status in ['pending', 'won', 'lost', 'refunded'] &&
+        data.payoutAmount is number && data.payoutAmount >= 0 &&
+        data.manualOverride is bool &&
+        data.settledAt is string && data.settledAt.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCoinRequest(data, requestId) {
+      return data is map &&
+        data.keys().hasAll([
+          'id', 'type', 'userId', 'userName', 'amount', 'coins',
+          'senderPhone', 'trxId', 'note', 'status', 'adminNote',
+          'reviewedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'userId', 'userName', 'amount', 'coins',
+          'senderPhone', 'trxId', 'note', 'status', 'adminNote',
+          'reviewedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == requestId &&
+        data.type in ['deposit', 'withdraw'] &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.amount is number && data.amount >= 1 && data.amount <= 10000000 &&
+        data.coins is number && data.coins >= 1 && data.coins <= 10000000 &&
+        isValidPhone(data.senderPhone) &&
+        data.trxId is string && data.trxId.size() <= 30 &&
+        (data.type == 'withdraw' || data.trxId.size() >= 4) &&
+        data.note is string && data.note.size() <= 300 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.adminNote is string && data.adminNote.size() <= 300 &&
+        data.reviewedBy is string && data.reviewedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data is map &&
+        data.keys().hasAll(['id', 'action', 'summary', 'amount', 'actorUid', 'actorName', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'action', 'summary', 'amount', 'actorUid', 'actorName', 'targetId', 'createdAt']) &&
+        isValidId(data.id) && data.id == logId &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.summary is string && data.summary.size() <= 400 &&
+        data.amount is number &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() <= 80 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // 1. Platform Settings (Public read, Admin write)
+    // ---------------------------------------------------------
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerified() && isValidId(settingId) && isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 2. Admin RBAC Registry
+    // ---------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) && isValidAdminRole(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // 3. Users & Coin Wallets (PII strictly isolated)
+    // ---------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) && isValidUserProfile(incoming(), uid) &&
+        request.auth.uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().coins == 0 &&
+        incoming().totalDeposited == 0 &&
+        incoming().totalWon == 0 &&
+        incoming().totalStaked == 0 &&
+        incoming().lastWagerId == '' &&
+        (incoming().role == 'user' || (isBootstrapAdmin() && incoming().role == 'admin'));
+      allow update: if isVerified() && isValidId(uid) && isValidUserProfile(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().coins == existing().coins &&
+            incoming().totalDeposited == existing().totalDeposited &&
+            incoming().totalWon == existing().totalWon &&
+            incoming().totalStaked == existing().totalStaked &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'photoURL', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'totalStaked', 'lastWagerId', 'updatedAt']) &&
+            incoming().lastWagerId.size() > 0 &&
+            incoming().lastWagerId != existing().lastWagerId &&
+            !exists(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)) &&
+            getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.userId == uid &&
+            getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.amount > 0 &&
+            existing().coins - incoming().coins == getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.amount &&
+            incoming().totalStaked - existing().totalStaked == getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.amount
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 4. Topics (Public read, Admin full control, atomic pool bump on wager)
+    // ---------------------------------------------------------
+    match /topics/{topicId} {
+      allow get: if isValidId(topicId);
+      allow list: if resource.data.status in ['active', 'locked', 'resolved', 'cancelled'];
+      allow create: if isVerified() && isValidId(topicId) && isValidTopic(incoming(), topicId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().createdBy == request.auth.uid &&
+        isAdmin();
+      allow update: if isVerified() && isValidId(topicId) && isValidTopic(incoming(), topicId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'active' &&
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['yesPool', 'noPool', 'yesCount', 'noCount', 'lastWagerId', 'updatedAt']) &&
+            incoming().lastWagerId.size() > 0 &&
+            incoming().lastWagerId != existing().lastWagerId &&
+            !exists(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)) &&
+            getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.topicId == topicId &&
+            getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.userId == request.auth.uid &&
+            (
+              (
+                getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.side == 'yes' &&
+                incoming().yesPool - existing().yesPool == getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.amount &&
+                incoming().yesCount == existing().yesCount + 1 &&
+                incoming().noPool == existing().noPool &&
+                incoming().noCount == existing().noCount
+              ) ||
+              (
+                getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.side == 'no' &&
+                incoming().noPool - existing().noPool == getAfter(/databases/$(database)/documents/wagers/$(incoming().lastWagerId)).data.amount &&
+                incoming().noCount == existing().noCount + 1 &&
+                incoming().yesPool == existing().yesPool &&
+                incoming().yesCount == existing().yesCount
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(topicId);
+    }
+
+    // ---------------------------------------------------------
+    // 5. Wagers (Owner or Admin read, atomic verified creation)
+    // ---------------------------------------------------------
+    match /wagers/{wagerId} {
+      allow get: if isVerified() && isValidId(wagerId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(wagerId) && isValidWager(incoming(), wagerId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().payoutAmount == 0 &&
+        incoming().manualOverride == false &&
+        incoming().settledAt == '' &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/topics/$(incoming().topicId)) &&
+        get(/databases/$(database)/documents/topics/$(incoming().topicId)).data.status == 'active' &&
+        get(/databases/$(database)/documents/topics/$(incoming().topicId)).data.minEntryCoins <= incoming().amount &&
+        get(/databases/$(database)/documents/topics/$(incoming().topicId)).data.maxEntryCoins >= incoming().amount &&
+        (
+          get(/databases/$(database)/documents/topics/$(incoming().topicId)).data.fixedEntryCoins == 0 ||
+          get(/databases/$(database)/documents/topics/$(incoming().topicId)).data.fixedEntryCoins == incoming().amount
+        ) &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastWagerId == wagerId &&
+        getAfter(/databases/$(database)/documents/topics/$(incoming().topicId)).data.lastWagerId == wagerId;
+      allow update: if isVerified() && isValidId(wagerId) && isValidWager(incoming(), wagerId) &&
+        incoming().id == existing().id &&
+        incoming().topicId == existing().topicId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(wagerId);
+    }
+
+    // ---------------------------------------------------------
+    // 6. Coin Requests (bKash Send Money deposit & withdraw)
+    // ---------------------------------------------------------
+    match /coinRequests/{requestId} {
+      allow get: if isVerified() && isValidId(requestId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(requestId) && isValidCoinRequest(incoming(), requestId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().adminNote == '' &&
+        incoming().reviewedBy == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(requestId) && isValidCoinRequest(incoming(), requestId) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // ---------------------------------------------------------
+    // 7. Audit Logs (Immutable, Admin only)
+    // ---------------------------------------------------------
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(logId) && isValidAuditLog(incoming(), logId) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

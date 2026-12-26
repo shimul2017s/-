@@ -1,0 +1,6 @@
+{
+  "name": "হ্যাঁ-না এরিনা",
+  "description": "কয়েন-ভিত্তিক হ্যাঁ/না প্রেডিকশন গেম, বিকাশ সেন্ড মানি ওয়ালেট এবং পূর্ণাঙ্গ অ্যাডমিন কন্ট্রোল প্যানেল।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
